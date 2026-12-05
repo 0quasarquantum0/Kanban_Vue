@@ -460,43 +460,5 @@ func (s *SQLite) UpdateCard(ctx context.Context, cardID string, patch CardPatch)
 // MoveCard implements Store. The whole move, closing the gap it leaves and opening the one it
 // needs, is a single transaction, so no reader ever sees the card missing or twice.
 func (s *SQLite) MoveCard(ctx context.Context, cardID, toColumnID string, toIndex int) (int64, error) {
-	return s.transact(ctx, func(tx *sql.Tx) error {
-		var fromColumnID string
-		var fromPosition int
-		err := tx.QueryRowContext(ctx, `SELECT column_id, position FROM cards WHERE id = ?`, cardID).
-			Scan(&fromColumnID, &fromPosition)
-		if errors.Is(err, sql.ErrNoRows) {
-			return notFound("card", cardID)
-		}
-		if err != nil {
-			return err
-		}
-		if ok, err := exists(ctx, tx, "columns", toColumnID); err != nil {
-			return err
-		} else if !ok {
-			return notFound("column", toColumnID)
-		}
-
-		// 1. Close the gap in the source column.
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE cards SET position = position - 1 WHERE column_id = ? AND position > ?`,
-			fromColumnID, fromPosition); err != nil {
-			return err
-		}
-		// 2. Clamp the index to the target column without the moving card, then open a gap.
-		var others int
-		if err := tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM cards WHERE column_id = ? AND id <> ?`, toColumnID, cardID).Scan(&others); err != nil {
-			return err
-		}
-		index := max(0, min(toIndex, others))
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE cards SET position = position + 1 WHERE column_id = ? AND position >= ? AND id <> ?`,
-			toColumnID, index, cardID); err != nil {
-			return err
-		}
-		// 3. Put the card in the gap.
-		_, err = tx.ExecContext(ctx, `UPDATE cards SET column_id = ?, position = ? WHERE id = ?`, toColumnID, index, cardID)
-		return err
-	})
+	return 0, errors.New("not written yet")
 }
