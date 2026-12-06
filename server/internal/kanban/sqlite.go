@@ -460,5 +460,37 @@ func (s *SQLite) UpdateCard(ctx context.Context, cardID string, patch CardPatch)
 // MoveCard implements Store. The whole move, closing the gap it leaves and opening the one it
 // needs, is a single transaction, so no reader ever sees the card missing or twice.
 func (s *SQLite) MoveCard(ctx context.Context, cardID, toColumnID string, toIndex int) (int64, error) {
-	return 0, errors.New("not written yet")
+	version, err := s.transact(ctx, func(tx *sql.Tx) error {
+		var (
+			id		string
+			col_id	string
+			pos		string
+		)
+
+		err := tx.QueryRowContext(ctx,
+			`SELECT id, column_id, position FROM cards WHERE id = ?`, cardID).
+			Scan(&id, &col_id, &pos)
+		
+		if errors.Is(err, sql.ErrNoRows) {
+			return notFound("card", cardID)
+		}
+		if err != nil {
+			return err
+		}
+
+		// Compare positions in col_id with pos
+
+		// Count cards in new column
+
+		_, err = tx.ExecContext(ctx,
+			`UPDATE cards SET column_id = ? WHERE id = ?`,
+			toColumnID, cardID)
+		return err
+	})
+
+	if err != nil {
+		return 0, err
+	}
+
+	return version, nil
 }
