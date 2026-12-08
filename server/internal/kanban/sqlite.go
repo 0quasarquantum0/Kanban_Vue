@@ -462,15 +462,20 @@ func (s *SQLite) UpdateCard(ctx context.Context, cardID string, patch CardPatch)
 func (s *SQLite) MoveCard(ctx context.Context, cardID, toColumnID string, toIndex int) (int64, error) {
 	version, err := s.transact(ctx, func(tx *sql.Tx) error {
 		var (
-			id		string
-			col_id	string
-			pos		string
+			fromColumnID string
+			fromPosition int
 		)
 
+		if ok, err := exists(ctx, tx, "columns", toColumnID); err != nil {
+			return err
+		} else if !ok {
+			return notFound("column", toColumnID)
+		}
+
 		err := tx.QueryRowContext(ctx,
-			`SELECT id, column_id, position FROM cards WHERE id = ?`, cardID).
-			Scan(&id, &col_id, &pos)
-		
+			`SELECT column_id, position FROM cards WHERE id = ?`, cardID).
+			Scan(&fromColumnID, &fromPosition)
+
 		if errors.Is(err, sql.ErrNoRows) {
 			return notFound("card", cardID)
 		}
@@ -479,12 +484,42 @@ func (s *SQLite) MoveCard(ctx context.Context, cardID, toColumnID string, toInde
 		}
 
 		// Compare positions in col_id with pos
+		_, err = tx.ExecContext(ctx,
+			`UPDATE cards SET position = position - 1 WHERE column_id = ? AND position > ?`,
+			fromColumnID, fromPosition)
+		if err != nil {
+			return err
+		}
 
 		// Count cards in new column
+		var others int
+		err = tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM cards WHERE column_id = ? AND id <> ?`,
+			toColumnID, cardID).
+			Scan(&others)
+		if err != nil {
+			return err
+		}
+
+		index := max(0, min(toIndex, others))
 
 		_, err = tx.ExecContext(ctx,
-			`UPDATE cards SET column_id = ? WHERE id = ?`,
-			toColumnID, cardID)
+			`UPDATE cards SET column_id = ?, position = ? WHERE id = ?`,
+			toColumnID, index, cardID)
+		if err != nil {
+			return err
+		}
+
+		_, err = tx.ExecContext(ctx,
+			`UPDATE cards SET position = position + 1 WHERE column_id = ? AND position >= ? AND id <> ?`,
+			toColumnID, index, cardID)
+		if err != nil {
+			return err
+		}
+
+		// _, err = tx.ExecContext(ctx,
+		// 	`UPDATE cards SET column_id = ? WHERE id = ?`,
+		// 	toColumnID, cardID)
 		return err
 	})
 
